@@ -137,20 +137,24 @@ main.col{margin-top:28px}
         <span class="key">[3]</span><span class="name">PSX Engine</span><span class="dest">/dev#engine</span>
         <span class="desc">My homemade editor for PS1-style games, with map, cutscene and movie modes.</span>
       </a></li>
+      <li><a class="row" href="https://littlelabgames.itch.io/following-the-clock-to-sleep-demo" data-shape="record">
+        <span class="key">[4]</span><span class="name">Following The Clock To Sleep</span><span class="dest">itch.io</span>
+        <span class="desc">A writer goes to bed after a dinner party. A short demo made in PSX Engine.</span>
+      </a></li>
       <li><a class="row" href="https://littlelabgames.itch.io/dog-days" data-shape="dog">
-        <span class="key">[4]</span><span class="name">Dog Days</span><span class="dest">itch.io</span>
+        <span class="key">[5]</span><span class="name">Dog Days</span><span class="dest">itch.io</span>
         <span class="desc">A 50-room game made in bipsi, based on my MFA thesis.</span>
       </a></li>
       <li><a class="row" href="/omni/" data-shape="ripple">
-        <span class="key">[5]</span><span class="name">omni</span><span class="dest">/omni</span>
+        <span class="key">[6]</span><span class="name">omni</span><span class="dest">/omni</span>
         <span class="desc">Endless ambient music for empty rooms. Walk a quiet 3D room while piano and guitar drift.</span>
       </a></li>
       <li><a class="row" href="/screen/" data-shape="page">
-        <span class="key">[6]</span><span class="name">Screen</span><span class="dest">/screen</span>
+        <span class="key">[7]</span><span class="name">Screen</span><span class="dest">/screen</span>
         <span class="desc">A quiet screenwriting page that prints a proper script PDF.</span>
       </a></li>
       <li><a class="row" href="https://wboechler.com/" data-shape="lens">
-        <span class="key">[7]</span><span class="name">Creative Portfolio</span><span class="dest">wboechler.com</span>
+        <span class="key">[8]</span><span class="name">Creative Portfolio</span><span class="dest">wboechler.com</span>
         <span class="desc">Photography, short films, teaching and writing.</span>
       </a></li>
     </ul>
@@ -315,6 +319,28 @@ S.disc = rotate(build((i, r) => {      // a PS1 disc with its tracks
   return [Math.cos(a)*rad*1.08, Math.sin(a)*rad*1.08, (r() - .5) * .015];
 }, 3), 1.05, .15);
 
+S.record = rotate(build((i, r) => {    // a record player: plinth, spinning record, tonearm
+  const u = r(), a = r() * Math.PI * 2, cx = -.22;
+  if (u < .2){                                    // the plinth's outline, a little deep
+    const W = 1.08, H = .86, t = r() * 4, d = -.06 - r() * .1;
+    if (t < 1) return [-W + t*2*W, -H, d]; if (t < 2) return [W, -H + (t-1)*2*H, d];
+    if (t < 3) return [W - (t-2)*2*W, H, d]; return [-W, H - (t-3)*2*H, d];
+  }
+  if (u < .66){                                   // the record and its grooves
+    let rad = .28 + Math.sqrt(r()) * .5; if (r() < .7) rad = Math.round(rad*26)/26;
+    if (r() < .12) rad = .79;
+    return [cx + Math.cos(a)*rad, Math.sin(a)*rad, .04];
+  }
+  if (u < .78){ const rad = Math.sqrt(r()) * .24; return [cx + Math.cos(a)*rad, Math.sin(a)*rad, .05]; }   // the label
+  if (u < .8) return [cx + (r() - .5)*.03, (r() - .5)*.03, .05 + r()*.12];                                  // spindle
+  if (u < .95){                                   // tonearm: pivot top right, arm down, head on the record
+    const t = r(), w = (r() - .5) * .025;
+    if (t < .75){ const k = t / .75; return [.82 - k*.12 + w, .62 - k*.92, .12]; }
+    const k = (t - .75) / .25; return [.7 - k*.22 + w, -.3 - k*.12, .12];
+  }
+  const rad = .07 + r()*.05; return [.82 + Math.cos(a)*rad, .62 + Math.sin(a)*rad, .1];    // the pivot
+}, 10), -.55, .2);
+
 S.lattice = (() => {                   // a 3x3x3 voxel lattice
   const g = [-.78, -.26, .26, .78];
   return rotate(build((i, r) => {
@@ -397,6 +423,7 @@ const META = {
   apps:    ['Productivity Apps', 'Nine icons, 3 × 3'],
   disc:    ['Dolorem Company', 'PS1 disc, tilted'],
   lattice: ['PSX Engine', 'Voxel lattice, 3 × 3 × 3'],
+  record:  ['Following The Clock To Sleep', 'Record player, 33⅓ rpm'],
   dog:     ['Dog Days', 'Pixel dog, 20 × 12'],
   ripple:  ['omni', 'Ripples on still water'],
   page:    ['Screen', 'Script page, 8.5 × 11 in'],

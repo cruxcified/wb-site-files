@@ -374,6 +374,7 @@ html.wbgames-booting #wbgames .vcr, #wbgames .hero .osd { display: none; }
 #wbgames.webgl .case-stage.shelf.picked:not(.opened) .game-list { opacity: 1; visibility: visible; transition: opacity .45s .25s; }
 #wbgames.webgl .case-stage.shelf .game-list .game.on { grid-template-columns: minmax(0, 1fr); gap: 16px; animation: none; }
 #wbgames.webgl .case-stage.shelf .game h3 { font-size: clamp(28px, 2.8vw, 46px); }
+#wbgames.webgl .case-stage.shelf .game .shot { width: 78%; }   /* keeps the whole panel, link included, inside the one-row shelf */
 @media (max-width: 980px) {
   #wbgames.webgl .case-stage.shelf .game-list { left: 7%; right: 7%; top: auto; bottom: 6%; transform: none; width: auto; }
   #wbgames.webgl .case-stage.shelf .game .shot { display: none; }
@@ -540,7 +541,7 @@ html.wbgames-booting #wbgames .vcr, #wbgames .hero .osd { display: none; }
         </div>
         <p class="tagline">Small, strange, and a little scary.</p>
       </div>
-      <!-- The shelf. Each <li data-case> below is one case on it, in order (5 fit a row). To add a game, copy one <li> … </li> block.
+      <!-- The shelf. Each <li data-case> below is one case on it, in order (6 fit a row). To add a game, copy one <li> … </li> block.
            data-look picks the drawn cover (woods, summer, bone, demo, or blockbuster for the white rental-store blank); data-tag is the yellow shelf label.
            data-cover / data-back / data-disc / data-booklet take image URLs for your own art (leave "" to use the drawn design).
            data-rating takes an image for that case's rating box on the spine (leave it off to keep the M-18 printed on the case).
@@ -556,7 +557,22 @@ html.wbgames-booting #wbgames .vcr, #wbgames .hero .osd { display: none; }
         <span class="hint" id="wbgames-case-hint"></span>
       </div>
       <ul class="game-list" id="wbgames-games">
-        <li class="game on" data-case data-look="woods" data-tag="COMING SOON" data-live-shot
+        <li class="game on" data-case data-look="woods" data-tag="OUT NOW" data-title="Following The Clock To Sleep (Demo)"
+            data-cover="../following-the-clock-to-sleep-demo-cover.webp" data-back="../following-the-clock-to-sleep-demo-back.webp" data-rating="../following-the-clock-to-sleep-demo-rating.webp" data-disc="" data-booklet="">
+          <div class="shot">
+            <!-- Two screenshots that crossfade: the drive home, then the fireplace. -->
+            <img class="gif" src="../ftcts-1.webp" alt="Following The Clock To Sleep: a car on a snowy road under the stars" onload="var e=this.parentNode.querySelector('.shot-empty'); if (e) e.remove()" onerror="this.remove()">
+            <img class="gif alt" src="../ftcts-2.webp" alt="" onerror="this.remove()">
+            <div class="shot-empty"><span>Screenshot here</span></div>
+          </div>
+          <div>
+            <p class="game-meta"><span>PS1-style</span><span>Made in PSX Engine</span></p>
+            <h3>Following The Clock To Sleep (Demo)</h3>
+            <p class="blurb">After a successful dinner party, bestselling writer Arthur Chapman prepares for bed.</p>
+            <a class="u" href="https://littlelabgames.itch.io/following-the-clock-to-sleep-demo" target="_blank" rel="noopener">Play the demo on itch.io ↗</a>
+          </div>
+        </li>
+        <li class="game" data-case data-look="woods" data-tag="COMING SOON" data-live-shot
             data-title="The Disappearance Of Alice Monroe" data-cover-lines="The Disappearance Of|Alice Monroe"
             data-cover="../alice-monroe-cover.webp" data-back="" data-disc="" data-booklet="">
           <div class="shot">
@@ -3099,9 +3115,9 @@ async function buildCase(THREE, host) {
   const dist = (hw2, hh2) => Math.max(hh2 / fovT, hw2 / (fovT * cam.aspect));
   function layout() {
     narrow = cam.aspect < 1.1;
-    cols = Math.min(narrow ? 2 : 5, cases.length);
+    cols = Math.min(narrow ? 2 : 6, cases.length);
     const rows = Math.ceil(cases.length / cols);
-    stage.style.aspectRatio = !narrow && rows > 1 ? `12 / ${(5 + (rows - 1) * 4.4).toFixed(1)}` : '';   /* a 6th game starts a new row and the shelf grows to fit */
+    stage.style.aspectRatio = !narrow && rows > 1 ? `12 / ${(5 + (rows - 1) * 4.4).toFixed(1)}` : '';   /* a 7th game starts a new row and the shelf grows to fit */
     const sx = W + GAP, sy = H + ROWGAP, rowW = cols * sx + 1.6;
     cases.forEach((c, i) => {
       const r = Math.floor(i / cols), k = i % cols, inRow = Math.min(cols, cases.length - r * cols);
@@ -3334,7 +3350,7 @@ async function buildCase(THREE, host) {
     inPos.set(inTgt.x, inTgt.y + 1.4, inTgt.z + dC + (dO - dC) * camOpen);
     camTgt.lerpVectors(shelfCam.tgt, inTgt, camPull); camPos.lerpVectors(shelfCam.pos, inPos, camPull);
     cam.position.copy(camPos); cam.lookAt(camTgt);
-    dim.material.opacity = 0.93 * camPull; dim.visible = camPull > 0.002;
+    dim.material.opacity = 0.985 * camPull;   /* six across puts cases right behind the info, so the shelf goes a shade darker */ dim.visible = camPull > 0.002;
 
     /* back cover screenshot: refresh it a few times a second while a live case shows its back */
     const c = cases[active];
