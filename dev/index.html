@@ -3350,7 +3350,7 @@ async function buildCase(THREE, host) {
     inPos.set(inTgt.x, inTgt.y + 1.4, inTgt.z + dC + (dO - dC) * camOpen);
     camTgt.lerpVectors(shelfCam.tgt, inTgt, camPull); camPos.lerpVectors(shelfCam.pos, inPos, camPull);
     cam.position.copy(camPos); cam.lookAt(camTgt);
-    dim.material.opacity = 0.93 * camPull; dim.visible = camPull > 0.002;
+    dim.material.opacity = 0.985 * camPull;   /* six across puts cases right behind the info, so the shelf goes a shade darker */ dim.visible = camPull > 0.002;
 
     /* back cover screenshot: refresh it a few times a second while a live case shows its back */
     const c = cases[active];
