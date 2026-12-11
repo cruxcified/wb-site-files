@@ -7,6 +7,8 @@
 // sheet), is clipped to it, and is placed by its centre relative to the region's centre, in inches. So
 // when the spine widens, the front's layers move with the front instead of drifting over the fold.
 
+import { adjusted } from './adjust.js';
+
 // Book size templates: the trims print-on-demand printers (KDP, IngramSpark, Blurb, Lulu) offer most.
 // [key, name, width, height, what it's usually for]. Keys are kept stable because saved covers store them.
 export const SIZES = [
@@ -109,8 +111,8 @@ export const uid = () => 'l' + Date.now().toString(36) + (seq++).toString(36);
 
 export function newLayer(type, extra = {}) {
   const base = { id: uid(), type, visible: true, region: 'front', x: 0, y: 0, opacity: 1 };
-  if (type === 'image') return { ...base, name: 'Image', src: null, w: 5, blur: 0, ...extra };
-  if (type === 'fill') return { ...base, name: 'Colour', color: '#000000', opacity: .35, fade: 'none', ...extra };
+  if (type === 'image') return { ...base, name: 'Image', src: null, w: 5, blur: 0, shadow: { on: false, x: 0, y: 6, blur: 24, color: '#000000', opacity: .6 }, ...extra };
+  if (type === 'fill') return { ...base, name: 'Colour', color: '#000000', opacity: .35, fade: 'none', reach: .55, two: false, color2: '#7a1010', ...extra };
   return {
     ...base, name: 'Text', text: 'Title', font: 'GW Jenson Display', size: 48, color: '#f3ede2',
     weight: 400, italic: false, caps: false, align: 'center', tracking: 0, leading: 1.15, rotate: 0, boxW: 0,
@@ -195,20 +197,19 @@ export function drawDesign(ctx, design, g, ppi, images) {
     ctx.beginPath(); ctx.rect(r.x * ppi, r.y * ppi, r.w * ppi, r.h * ppi); ctx.clip();
     ctx.globalAlpha = l.opacity ?? 1;
     if (l.type === 'fill') {
-      if (l.fade === 'top' || l.fade === 'bottom') {
-        const grad = ctx.createLinearGradient(0, r.y * ppi, 0, (r.y + r.h) * ppi);
-        const solid = rgba(l.color, 1), clear = rgba(l.color, 0), top = l.fade === 'top';
-        grad.addColorStop(0, top ? solid : clear);
-        grad.addColorStop(top ? .55 : .45, clear);
-        grad.addColorStop(1, top ? clear : solid);
-        ctx.fillStyle = grad;
-      } else ctx.fillStyle = l.color;
+      ctx.fillStyle = fillStyle(ctx, l, r, ppi);
       ctx.fillRect(r.x * ppi, r.y * ppi, r.w * ppi, r.h * ppi);
     } else if (l.type === 'image') {
       const img = images[l.id];
       if (img?.naturalWidth) {
         const c = cropOf(l), nw = img.naturalWidth, nh = img.naturalHeight;
-        const args = [img, c.x0 * nw, c.y0 * nh, (c.x1 - c.x0) * nw, (c.y1 - c.y0) * nh, (b.cx - b.w / 2) * ppi, (b.cy - b.h / 2) * ppi, b.w * ppi, b.h * ppi];
+        const dx = (b.cx - b.w / 2) * ppi, dy = (b.cy - b.h / 2) * ppi, dw = b.w * ppi, dh = b.h * ppi;
+        // edits run at the pixels actually drawn: the canvas transform says how many there are per unit
+        const k = Math.hypot(ctx.getTransform().a, ctx.getTransform().b) || 1;
+        const edited = adjusted(img, l, c, dw * k, dh * k, ppi * k);
+        const args = edited ? [edited, dx, dy, dw, dh] : [img, c.x0 * nw, c.y0 * nh, (c.x1 - c.x0) * nw, (c.y1 - c.y0) * nh, dx, dy, dw, dh];
+        // a drop shadow is drawn first, on its own, so a blurred picture still casts a crisp one
+        if (l.shadow?.on) withShadow(ctx, l.shadow, ppi, () => ctx.drawImage(...args));
         // a blur fades the picture's own edges, which would print as a dark rim; the sharp copy under it keeps them solid
         if (l.blur > 0) { ctx.drawImage(...args); ctx.filter = `blur(${(l.blur / 72) * ppi}px)` }
         ctx.drawImage(...args);
@@ -221,23 +222,55 @@ export function drawDesign(ctx, design, g, ppi, images) {
       ctx.letterSpacing = `${(l.tracking || 0) * px}px`;
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       ctx.fillStyle = l.color;
-      const s = l.shadow || {};
-      if (s.on) {
-        ctx.shadowColor = rgba(s.color, s.opacity ?? .6);
-        ctx.shadowOffsetX = (s.x / 72) * ppi; ctx.shadowOffsetY = (s.y / 72) * ppi; ctx.shadowBlur = (s.blur / 72) * ppi;
-      }
       const lines = textLines(l, ctx, px), lh = px * l.leading;
       const ax = l.align === 'left' ? -b.w / 2 * ppi : l.align === 'right' ? b.w / 2 * ppi : 0;
-      lines.forEach((runs, i) => {
+      const write = () => lines.forEach((runs, i) => {
         const w = runsWidth(l, ctx, px, runs);
         let x = ax - (l.align === 'left' ? 0 : l.align === 'right' ? w : w / 2);
         const y = (i - (lines.length - 1) / 2) * lh;
         for (const r of runs) { ctx.font = textFont({ ...l, italic: r.it }, px); ctx.fillText(r.t, x, y); x += ctx.measureText(r.t).width }
       });
+      // the last shadow pass is the text itself, so with one pass this is the plain shadowed text it always was
+      if (l.shadow?.on) withShadow(ctx, l.shadow, ppi, write); else write();
     }
     ctx.restore();
   }
   ctx.restore();
+}
+
+// A shadow is painted by drawing the thing with a canvas shadow. Strength over 1 stacks more passes,
+// which makes the shadow denser and darker than one pass at full opacity can. Always at least one pass.
+// Offsets are in points and rotate with the layer, which is fine for the 90° spine text.
+function withShadow(ctx, s, ppi, paint) {
+  const strength = Math.max(0, +s.opacity || 0), passes = Math.max(1, Math.ceil(strength));
+  for (let i = 0; i < passes; i++) {
+    ctx.save();
+    ctx.shadowColor = rgba(s.color, Math.min(1, strength - i));
+    ctx.shadowOffsetX = ((+s.x || 0) / 72) * ppi; ctx.shadowOffsetY = ((+s.y || 0) / 72) * ppi; ctx.shadowBlur = ((+s.blur || 0) / 72) * ppi;
+    paint();
+    ctx.restore();
+  }
+}
+
+// A colour layer is solid, or a gradient from its colour (at the named edge, or round the edges for
+// radial) to clear or to a second colour. reach is how far in the gradient runs, as a share of the panel.
+export const FADES = [['none', 'Solid'], ['bottom', 'Up from bottom'], ['top', 'Down from top'], ['left', 'From left'], ['right', 'From right'], ['radial', 'Round the edges']];
+function fillStyle(ctx, l, r, ppi) {
+  const f = l.fade || 'none';
+  if (f === 'none') return l.color;
+  const reach = Math.min(1, Math.max(.05, l.reach ?? .55));
+  const from = rgba(l.color, 1), to = l.two ? rgba(l.color2 || '#000000', 1) : rgba(l.color, 0);
+  const X = r.x * ppi, Y = r.y * ppi, W = r.w * ppi, H = r.h * ppi;
+  let grad;
+  if (f === 'radial') {
+    grad = ctx.createRadialGradient(X + W / 2, Y + H / 2, 0, X + W / 2, Y + H / 2, Math.hypot(W, H) / 2);
+    grad.addColorStop(0, to); grad.addColorStop(Math.max(0, 1 - reach), to); grad.addColorStop(1, from);
+    return grad;
+  }
+  const ends = { top: [X, Y, X, Y + H], bottom: [X, Y + H, X, Y], left: [X, Y, X + W, Y], right: [X + W, Y, X, Y] }[f] || [X, Y, X, Y + H];
+  grad = ctx.createLinearGradient(...ends);
+  grad.addColorStop(0, from); grad.addColorStop(reach, to); grad.addColorStop(1, to);
+  return grad;
 }
 
 export const designFonts = design => design.layers.filter(l => l.type === 'text' && l.visible)

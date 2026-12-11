@@ -4,7 +4,7 @@ import { savedCount, onBoards } from './store.js';
 import { onFrame, tween, ease, post } from './gl.js';
 
 const $ = id => document.getElementById(id);
-const FIELDS = { q: 'q', cls: 'f-cls', style: 'f-style', tech: 'f-tech', theme: 'f-theme', nat: 'f-nat', artist: 'f-artist', medium: 'f-medium', orient: 'f-orient', from: 'f-from', to: 'f-to', sort: 'f-sort' };
+const FIELDS = { q: 'q', cls: 'f-cls', style: 'f-style', tech: 'f-tech', theme: 'f-theme', nat: 'f-nat', artist: 'f-artist', medium: 'f-medium', orient: 'f-orient', size: 'f-size', from: 'f-from', to: 'f-to', sort: 'f-sort' };
 const ls = (() => { try { return window.localStorage } catch { return null } })();
 
 export function filters() {
