@@ -6,8 +6,9 @@ import { boards, keys } from '../store.js';
 import { toast, hideLoader } from '../ui.js';
 import {
   FORMATS, SIZES, trimOf, formatOf, geometry, regions, regionBox, spineOf, MIN_LETTERED_SPINE, snapBox, newLayer, uid,
-  layerBounds, drawDesign, designFonts, cropOf, effectivePpi, placeImage, starter, 
+  layerBounds, drawDesign, designFonts, cropOf, effectivePpi, placeImage, starter, FADES,
 } from '../cover/engine.js';
+import { LOOKS, look, curveFn, cantRead } from '../cover/adjust.js';
 import { allCovers, getCover, putCover, dropCover, newCoverId, toBlob, download, pdfFromJpeg } from '../cover/files.js';
 
 export const namespace = 'cover';
@@ -443,9 +444,51 @@ const field = (label, ctl) => `<label class="st-f"><span>${label}</span>${ctl}</
 const check = (k, v, label) => `<label class="st-check"><input type="checkbox" data-k="${k}" ${v ? 'checked' : ''}><span>${label}</span></label>`;
 const color = (k, v) => `<input type="color" data-k="${k}" value="${/^#[0-9a-f]{6}$/i.test(v) ? v : '#000000'}">`;
 
+// shadow controls for text and image layers; strength over 1 stacks passes for a denser shadow
+const shadowUI = l => {
+  const sh = l.shadow || {};
+  return `<div class="st-checks">${check('shadow.on', sh.on, l.type === 'image' ? 'Drop shadow' : 'Shadow')}</div>
+    ${sh.on ? `<div class="st-subs">
+      ${field('Strength', num('shadow.opacity', sh.opacity ?? .6, 0, 5, .05))}
+      ${field('Softness', num('shadow.blur', sh.blur ?? 8, 0, 120, 1, 'pt'))}
+      <div class="st-f2">${field('Across', num('shadow.x', sh.x ?? 0, -40, 40, .5, 'pt'))}${field('Down', num('shadow.y', sh.y ?? 2, -40, 40, .5, 'pt'))}</div>
+      <div class="st-inline"><span class="st-note">Over 1 stacks it darker. Try a red or white glow.</span>${color('shadow.color', sh.color || '#000000')}</div>
+    </div>` : ''}`;
+};
+// picture edits, in folding sections that stay open or shut across re-renders
+const opened = new Set(['looks']);
+const sec = (id, title, body, live) => `<details class="st-adj" data-sec="${id}" ${opened.has(id) ? 'open' : ''}><summary>${title}${live ? ' <i aria-label="edited">•</i>' : ''}</summary><div class="st-adjbody">${body}</div></details>`;
+function curveSvg(c = {}) {
+  const f = curveFn(c), pts = [];
+  for (let i = 0; i <= 48; i++) { const x = i / 48; pts.push(`${(x * 100).toFixed(1)},${(100 - f(x) * 100).toFixed(1)}`) }
+  const dots = [[25, c.s], [50, c.m], [75, c.h]].map(([x, v]) => `<circle cx="${x}" cy="${100 - x - (+v || 0) / 2}" r="2.4"/>`).join('');
+  return `<svg class="st-curve" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="grid" d="M25 0V100M50 0V100M75 0V100M0 25H100M0 50H100M0 75H100"/><path class="diag" d="M0 100L100 0"/><polyline points="${pts.join(' ')}"/>${dots}</svg>`;
+}
+function editsUI(l) {
+  const A = l.adjust || {}, cv = A.curve || {}, n = (k, d = 0) => +(A[k] ?? d);
+  const any = (...ks) => ks.some(k => +A[k]);
+  const curveLive = !!(+cv.s || +cv.m || +cv.h);
+  return `<div class="st-edits"><span class="label">Edits</span>
+    ${sec('looks', 'Looks', `<div class="seg looks">${Object.entries(LOOKS).map(([k, v]) => `<button type="button" data-act="look" data-v="${k}" aria-pressed="${(A.look || 'none') === k}">${v.name}</button>`).join('')}</div>
+      <p class="st-note">A look sets everything below; tune it from there.</p>`, A.look && A.look !== 'none')}
+    ${sec('tone', 'Tone', [['exposure', 'Exposure', -2, 2, .05, 'EV'], ['contrast', 'Contrast'], ['highlights', 'Highlights'], ['shadows', 'Shadows'], ['whites', 'Whites'], ['blacks', 'Blacks']]
+      .map(([k, t, lo = -100, hi = 100, st = 1, u = '']) => field(t, num('adjust.' + k, n(k), lo, hi, st, u))).join(''), any('exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'))}
+    ${sec('colour', 'Colour', [['temp', 'Warmth'], ['tint', 'Tint'], ['saturation', 'Saturation']]
+      .map(([k, t]) => field(t, num('adjust.' + k, n(k), -100, 100, 1))).join(''), any('temp', 'tint', 'saturation'))}
+    ${sec('curve', 'Curve', `${curveSvg(cv)}
+      ${[['s', 'Shadows point'], ['m', 'Midtones point'], ['h', 'Highlights point']].map(([k, t]) => field(t, num('adjust.curve.' + k, +(cv[k] || 0), -50, 50, 1))).join('')}
+      <div class="seg">${[['linear', 'Straight'], ['s', 'S-curve'], ['fade', 'Faded']].map(([v, t]) => `<button type="button" data-act="curve" data-v="${v}">${t}</button>`).join('')}</div>`, curveLive)}
+    ${sec('detail', 'Sharpen and vignette', `${field('Sharpen', num('adjust.sharpen', n('sharpen'), 0, 200, 1, '%'))}
+      ${field('Sharpen radius', num('adjust.radius', n('radius', 1), .2, 3, .05, 'pt'))}
+      ${field('Vignette', num('adjust.vignette', n('vignette'), 0, 100, 1))}`, any('sharpen', 'vignette'))}
+    ${l.adjust ? `<button type="button" class="linkish" data-act="adjreset">Reset edits</button>` : ''}
+    ${cantRead() ? `<p class="st-note">This browser can’t read the preview image’s pixels, so edits show only once you use a downloaded copy of the picture.</p>` : ''}
+  </div>`;
+}
+
 function renderInspector() {
   const box = $('#st-insp'), l = layer(sel);
-  if (box.contains(document.activeElement) && document.activeElement.matches('input:not([type=range]), textarea')) return; // don't pull the field out from under typing
+  if (box.contains(document.activeElement) && document.activeElement.matches('input:not([type=range]):not([type=checkbox]), textarea')) return; // don't pull the field out from under typing
   if (!l) {
     box.innerHTML = `<div class="st-sec"><span class="label">Nothing selected</span><p class="st-note">Click a layer on the cover or in the list to change it. Words between *asterisks* in a text layer are set in italic.</p></div>${checklist()}`;
     return;
@@ -467,8 +510,7 @@ function renderInspector() {
       ${field('Line spacing', num('leading', l.leading, .7, 2.4, .01))}
       ${field('Wrap width', num('boxW', l.boxW || 0, 0, +regionBox(g, l.region).w.toFixed(2), .05, 'in'))}
       ${field('Rotate', `<div class="seg">${[0, 90, -90].map(a => `<button type="button" data-set="rotate" data-v="${a}" aria-pressed="${(l.rotate || 0) === a}">${a ? (a > 0 ? '90°' : '−90°') : 'Level'}</button>`).join('')}</div>`)}
-      <div class="st-checks">${check('shadow.on', l.shadow?.on, 'Shadow')}</div>
-      ${l.shadow?.on ? field('Shadow softness', num('shadow.blur', l.shadow.blur, 0, 60, 1, 'pt')) + field('Shadow strength', num('shadow.opacity', l.shadow.opacity, 0, 1, .01)) : ''}`;
+      ${shadowUI(l)}`;
   } else if (l.type === 'image') {
     const img = images[l.id], bb = layerBounds(measure, l, g, images), c = cropOf(l);
     const ppi = img ? effectivePpi(img.naturalWidth * (c.x1 - c.x0), img.naturalHeight * (c.y1 - c.y0), bb.w, bb.h) : 0;
@@ -480,6 +522,8 @@ function renderInspector() {
       <div class="st-f2">${field('Crop left', num('crop.x0', c.x0, 0, .95, .005))}${field('Crop right', num('crop.x1', c.x1, .05, 1, .005))}</div>
       <div class="st-f2">${field('Crop top', num('crop.y0', c.y0, 0, .95, .005))}${field('Crop bottom', num('crop.y1', c.y1, .05, 1, .005))}</div>
       ${field('Blur', num('blur', l.blur || 0, 0, 60, .5, 'pt'))}
+      ${shadowUI(l)}
+      ${editsUI(l)}
       <div class="print st-ppi">
         ${l.src?.nga ? `<div class="row"><span>Export uses</span><span>${local[l.id] ? 'your file' : 'NGA full size'}</span></div>` : ''}
         ${fullPpi ? `<div class="row"><span>Prints at</span><span class="${fullPpi >= 300 ? 'good' : 'low'}">${fullPpi} ppi${fullPpi >= 300 ? '' : ', under 300'}</span></div>`
@@ -489,7 +533,11 @@ function renderInspector() {
   } else {
     body = `
       ${field('Colour', color('color', l.color))}
-      ${field('Fade', `<div class="seg">${[['none', 'Solid'], ['bottom', 'Up from bottom'], ['top', 'Down from top']].map(([v, n]) => `<button type="button" data-set="fade" data-v="${v}" aria-pressed="${(l.fade || 'none') === v}">${n}</button>`).join('')}</div>`)}`;
+      ${field('Gradient', `<div class="seg">${FADES.map(([v, n]) => `<button type="button" data-set="fade" data-v="${v}" aria-pressed="${(l.fade || 'none') === v}">${n}</button>`).join('')}</div>`)}
+      ${(l.fade || 'none') !== 'none' ? `
+        ${field(l.fade === 'radial' ? 'Reaches in' : 'Reaches across', num('reach', l.reach ?? .55, .05, 1, .01))}
+        <div class="st-checks">${check('two', l.two, 'Fade into a second colour')}</div>
+        ${l.two ? field('Second colour', color('color2', l.color2 || '#7a1010')) : '<p class="st-note">Fades to clear, so the picture shows through.</p>'}` : ''}`;
   }
   box.innerHTML = `
     <div class="st-sec">
@@ -566,14 +614,18 @@ function bindStudio() {
     if (k === 'weight') v = +v;
     if (k.startsWith('crop.')) { l.crop = { ...cropOf(l) }; l.fit = null }
     if (k === 'w') l.fit = null;
+    if (k === 'shadow.on' && v) l.shadow = { x: 0, y: l.type === 'image' ? 6 : 2, blur: l.type === 'image' ? 24 : 8, color: '#000000', opacity: .6, ...l.shadow };
+    if (k.startsWith('adjust.')) { l.adjust ??= {}; l.adjust.look = null; insp.querySelectorAll('[data-act="look"]').forEach(b => b.setAttribute('aria-pressed', 'false')) }
     setPath(l, k, v);
+    if (k.startsWith('adjust.curve.')) insp.querySelector('.st-curve')?.replaceWith(Object.assign(document.createElement('div'), { innerHTML: curveSvg(l.adjust.curve) }).firstChild);
     if (k === 'font') ensureFont(v);
     // keep the twin slider and number box in step
     insp.querySelectorAll(`[data-k="${k}"]`).forEach(el => { if (el !== e.target && el.type !== 'checkbox') el.value = el.type === 'number' ? +(+v).toFixed(3) : v });
     if (k === 'name' || k === 'region') renderLayers();
-    if (k === 'region' || k === 'shadow.on') renderInspector();
+    if (k === 'region' || k === 'shadow.on' || k === 'two') renderInspector();
     draw(); commit();
   });
+  on(insp, 'toggle', e => { const d = e.target.dataset?.sec; if (d) e.target.open ? opened.add(d) : opened.delete(d) }, true);
   on(insp, 'change', e => { if (e.target.dataset.local) useLocal(e.target.dataset.local, e.target.files[0]) });
   on(insp, 'click', e => {
     const t = e.target.closest('button'); const l = layer(sel); if (!t || !l) return;
@@ -584,6 +636,9 @@ function bindStudio() {
     else if (a === 'up' && i < arr.length - 1) [arr[i], arr[i + 1]] = [arr[i + 1], arr[i]];
     else if (a === 'down' && i > 0) [arr[i], arr[i - 1]] = [arr[i - 1], arr[i]];
     else if (a === 'center') { l.x = 0; l.y = 0 }
+    else if (a === 'look') l.adjust = look(t.dataset.v, l.adjust || {});
+    else if (a === 'adjreset') delete l.adjust;
+    else if (a === 'curve') { l.adjust ??= {}; l.adjust.look = null; l.adjust.curve = { linear: { s: 0, m: 0, h: 0 }, s: { s: -10, m: 0, h: 10 }, fade: { s: 8, m: 2, h: -6 } }[t.dataset.v] }
     else if (a === 'dup') { const c = { ...structuredClone(l), id: uid(), name: l.name + ' copy', x: l.x + .15, y: l.y + .15 }; arr.splice(i + 1, 0, c); if (images[l.id]) images[c.id] = images[l.id]; if (local[l.id]) local[c.id] = local[l.id]; sel = c.id }
     else if (a === 'del') { arr.splice(i, 1); sel = null }
     renderLayers(); renderInspector(); draw(); commit(true);
