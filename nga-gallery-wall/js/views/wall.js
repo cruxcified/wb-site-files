@@ -1,6 +1,6 @@
 // The wall: giant headline, then an endless masonry of results. Results, scroll position and
 // how far you got survive a trip to an artwork page, so coming back lands where you left.
-import { O, T, get, search, state as data, onData, reshuffle, artistsOf, esc } from '../data.js';
+import { O, T, get, search, lastSearch, state as data, onData, reshuffle, artistsOf, esc } from '../data.js';
 import { filters, onFilters, hideLoader } from '../ui.js';
 import { unobserveAll } from '../gl.js';
 import { Masonry, bindSaves, columnsFor } from './tiles.js';
@@ -21,7 +21,7 @@ export function enter(container, { restore = false } = {}) {
     <section class="intro">
       <p class="eyebrow"><span>National Gallery of Art</span><span>Open access</span><span>CC0</span></p>
       <h1 class="headline" id="headline"></h1>
-      <div class="status"><span id="status"></span>
+      <div class="status"><span id="status"></span><span id="also" class="also" hidden></span>
         <label class="sort" for="sort-proxy">Order
           <select id="sort-proxy"><option value="shuffle">Shuffle</option><option value="rel">Best match</option><option value="old">Oldest first</option><option value="new">Newest first</option><option value="big">Largest image</option></select>
         </label></div>
@@ -94,6 +94,12 @@ function heading(f) {
   if (f.q.trim()) h.innerHTML = `<em>“${esc(f.q.trim())}”</em>`;
   else if (bits.length) h.innerHTML = bits.filter(Boolean).map((b, i) => i ? b : `<em>${b}</em>`).join(', ');
   else h.innerHTML = `<em>${loading ? 'Sixty-three thousand' : fmt}</em> works,<br>free for your covers.`;
-  s.textContent = loading ? `${fmt} found so far, still loading the collection` : `${fmt} ${n === 1 ? 'work' : 'works'}`;
+  const L = lastSearch, q = f.q.trim(), works = k => `${k.toLocaleString()} ${k === 1 ? 'work' : 'works'}`;
+  let line = q && L.partial ? `${L.full ? works(L.full) + ' with every word, then ' : 'Nothing has every word. '}${works(L.partial)} missing one` : works(n);
+  s.textContent = loading ? `${line}, still loading the collection` : line;
+  // say which related words were tried, so a surprising match makes sense; quotes turn them off
+  const also = root.querySelector('#also'), rel = q ? L.related : [];
+  also.hidden = !rel.length;
+  also.textContent = rel.length ? `Also trying ${rel.slice(0, 6).join(', ')}${rel.length > 6 ? ' and more' : ''}. Put a word in "quotes" for that word only.` : '';
   root.querySelector('#empty').hidden = !!n || loading;
 }
